@@ -88,10 +88,23 @@ export default function MyBookings({onBookRoom}) {
       setEditError('Giờ kết thúc phải sau giờ bắt đầu.');
       return;
     }
-    setBookings((prev) =>
-      prev.map((item) => (item.id === id ? {...item, startTime: editStartTime, endTime: editEndTime} : item)),
-    );
-    setEditingId(null);
+    setSavingId(id);
+    setEditError('');
+    try {
+      const response = await fetch(`/api/bookings/${id}/reschedule`, {
+        method: 'PATCH',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({startTime: editStartTime, endTime: editEndTime}),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Không thể đổi giờ');
+      setBookings((prev) => prev.map((item) => (item.id === id ? result.booking : item)));
+      setEditingId(null);
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setSavingId(null);
+    }
   };
 
   if (loading) {

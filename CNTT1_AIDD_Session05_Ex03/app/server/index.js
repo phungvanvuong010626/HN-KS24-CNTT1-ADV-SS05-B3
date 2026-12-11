@@ -63,5 +63,52 @@ createServer(async (request, response) => {
     }
     return send(response, 200, {ok: true});
   }
+  const rescheduleMatch = url.pathname.match(/^\/api\/bookings\/(\d+)\/reschedule$/);
+  if (request.method === 'PATCH' && rescheduleMatch) {
+    const id = Number(rescheduleMatch[1]);
+    let body;
+    try {
+      body = await readJson(request);
+    } catch {
+      return send(response, 400, {error: 'Thông tin chưa hợp lệ'});
+    }
+    const {startTime, endTime} = body || {};
+    if (
+      typeof startTime !== 'string' || typeof endTime !== 'string' ||
+      !startTime || !endTime || endTime <= startTime
+    ) {
+      return send(response, 400, {error: 'Thông tin chưa hợp lệ'});
+    }
+    let newId;
+    let failure = null;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const old = db.prepare('SELECT * FROM bookings WHERE id = ? AND cancelled_at IS NULL').get(id);
+      if (!old) {
+        failure = [404, 'Không tìm thấy'];
+      } else {
+        const clash = db
+          .prepare('SELECT id FROM bookings WHERE room_id = ? AND date = ? AND cancelled_at IS NULL AND id <> ? AND start_time < ? AND end_time > ?')
+          .get(old.room_id, old.date, id, endTime, startTime);
+        if (clash) {
+          failure = [409, 'Phòng đã có người đặt trong giờ này'];
+        } else {
+          db.prepare('UPDATE bookings SET cancelled_at = ? WHERE id = ?').run(new Date().toISOString(), id);
+          const result = db
+            .prepare('INSERT INTO bookings (room_id, owner, title, date, start_time, end_time) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(old.room_id, old.owner, old.title, old.date, startTime, endTime);
+          newId = Number(result.lastInsertRowid);
+        }
+      }
+      db.exec(failure ? 'ROLLBACK' : 'COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      console.error(err);
+      return send(response, 500, {error: 'Lỗi máy chủ'});
+    }
+    if (failure) return send(response, failure[0], {error: failure[1]});
+    const booking = db.prepare(`${BOOKING_SELECT} WHERE b.id = ?`).get(newId);
+    return send(response, 200, {ok: true, booking});
+  }
   return send(response, 404, {error: 'Không tìm thấy'});
 }).listen(5191, () => console.log('API: http://localhost:5191'));

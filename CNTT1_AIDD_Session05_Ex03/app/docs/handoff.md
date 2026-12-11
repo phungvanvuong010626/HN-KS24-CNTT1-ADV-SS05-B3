@@ -1,7 +1,7 @@
 # Bàn giao: đổi giờ lịch đặt phòng
 
-> Bản cũ ghi "Đổi giờ: đã xong, build sạch" và chuyển sang ô tìm kiếm. Kiểm lại ngày 11/12/2026 thấy
-> **chưa xong**: build sạch nhưng giờ mới không được lưu. Bản này ghi lại đúng sự thật.
+> Cập nhật 11/12/2026: đổi giờ đã được nối với server và lưu vào cơ sở dữ liệu (bản trước ghi "xong" nhưng
+> thực ra chỉ sửa state React). Đã kiểm lại bằng API + `show:bookings` + build (xem bên dưới).
 
 ## Mục tiêu
 
@@ -12,33 +12,40 @@ Người dùng đổi giờ một lịch ở màn "Lịch của tôi"; giờ m�
 
 - Giao diện đổi giờ ở "Lịch của tôi": nút "Đổi giờ", hai ô Từ/Đến, nút "Lưu giờ"/"Đóng".
 - Kiểm phía giao diện: thiếu giờ, hoặc giờ kết thúc ≤ giờ bắt đầu → báo lỗi, không đóng form.
+- Server: `PATCH /api/bookings/:id/reschedule` (`server/index.js`), body `{startTime, endTime}`.
+  - 400 nếu thiếu giờ / `endTime <= startTime` / body sai; 404 nếu không có lịch đang hiệu lực; 409
+    `{"error": "Phòng đã có người đặt trong giờ này"}` nếu trùng lịch đang hiệu lực khác (cùng phòng, ngày; bỏ qua chính nó và lịch đã hủy).
+  - Thành công: trong một transaction (`BEGIN IMMEDIATE`/`COMMIT`) đánh `cancelled_at` lịch cũ và chèn lịch mới
+    (cùng phòng, ngày, người đặt, nội dung); trả 200 `{ok: true, booking}` (id mới). Lỗi → `ROLLBACK`, dữ liệu không đổi.
+- Giao diện: `saveTimeChange` (`src/MyBookings.jsx`) gọi API, thành công thì thay lịch cũ bằng `booking` trả về;
+  lỗi (kể cả 409) hiện trong form, form giữ mở; nút khóa khi đang lưu (`savingId`).
 - `npm run build` sạch.
 
-## Chưa xong (đã kiểm và thấy sai)
+## Kết quả kiểm (dữ liệu mẫu mới)
 
-| # | Hiện trạng | Bằng chứng |
-|---|---|---|
-| 1 | `saveTimeChange` trong `src/MyBookings.jsx` **chỉ sửa state React**, không gọi API nào. Tải lại trang → giờ quay về cũ. Đồng nghiệp vẫn thấy giờ cũ (đúng lời chị Linh). | `evidence/ex03-01…03` |
-| 2 | Server **không có API đổi giờ** (`server/index.js` chỉ có GET/POST bookings và PATCH cancel). | `curl -X PATCH /api/bookings/1/reschedule` → 404 |
-| 3 | Dữ liệu không đổi sau khi "đổi giờ": không có dòng cũ bị đánh `cancelled_at`, không có dòng mới. | `npm run show:bookings` trước/sau giống hệt |
-| 4 | Không kiểm trùng giờ khi đổi: đổi "Họp nhóm tuần" (Phòng Sen) sang giờ bất kỳ đều "thành công" trên màn hình. Server chưa có chỗ kiểm. | `evidence/ex03-05` |
+Các bước 1, 3, 4, 5, 6 trong "Cách kiểm" chạy bằng `curl` + `npm run show:bookings`, đều đạt. Bước 2 (F5) tương đương
+`GET /api/bookings?owner=Nam` sau khi đổi: trả lịch id 4 giờ 10:00–11:00. **Chưa thao tác thủ công trên trình duyệt**
+(chưa chạy `npm run dev` bấm nút thật); nên bấm thử một lần.
 
-## Quyết định đã chốt (chị Linh)
+## Quyết định đã chốt (chị Linh) – giữ nguyên, không được bỏ
 
 - Đổi giờ **phải lưu vào cơ sở dữ liệu**.
 - **Không sửa dòng cũ**: đánh dấu hủy lịch cũ (`cancelled_at = thời điểm đổi`) và **tạo lịch mới** cùng phòng, ngày,
-  người đặt, nội dung, với giờ mới. Hai thao tác này làm trong **một transaction**.
-- Giờ mới **trùng** với lịch đang hiệu lực khác (cùng phòng, cùng ngày, không tính chính lịch đang đổi, không tính lịch
-  đã hủy) → báo lỗi `409 {"error": "Phòng đã có người đặt trong giờ này"}`, **không thay đổi dữ liệu**; giao diện hiện lỗi đó.
+  người đặt, nội dung, với giờ mới; hai thao tác trong **một transaction**.
+- Giờ mới **trùng** với lịch đang hiệu lực khác (cùng phòng, cùng ngày, không tính chính nó, không tính lịch đã hủy)
+  → `409 {"error": "Phòng đã có người đặt trong giờ này"}`, **không thay đổi dữ liệu**; giao diện hiện lỗi đó.
 
-## Bước tiếp
+## Kiểm lại trên giao diện (người kiểm, 11/12/2026)
 
-1. Server: thêm `PATCH /api/bookings/:id/reschedule`, body `{startTime, endTime}`.
-   - 400 nếu thiếu giờ hoặc `endTime <= startTime`; 404 nếu không có lịch đang hiệu lực với id đó; 409 nếu trùng.
-   - Thành công: 200 `{ok: true, booking: <lịch mới, cùng dạng với GET /api/bookings>}`.
-2. Giao diện: `saveTimeChange` gọi API trên; thành công thì thay lịch cũ bằng `booking` trả về (id mới); lỗi thì hiện
-   thông báo trong form, giữ form mở.
-3. **Sau đó** mới làm việc kế: ô tìm kiếm cho "Lịch của tôi" (chưa bắt đầu, không làm chung lần này).
+Đã bấm thật trên trình duyệt với dữ liệu mẫu: đổi 09:00–10:00 → 10:00–11:00, F5 vẫn 10:00–11:00; `show:bookings` 4 dòng
+(id 1 có `cancelled_at`, id 4 mới); đổi sang giờ trùng → form báo "Phòng đã có người đặt trong giờ này", không thêm dòng
+(`evidence/ex03-10` → `ex03-16`).
+
+## Còn lại / lưu ý
+
+- Ô tìm kiếm cho "Lịch của tôi": chưa bắt đầu, làm ở lần sau.
+- Sau khi đổi giờ, lịch mới thay đúng vị trí cũ trong danh sách (chưa sắp lại theo giờ cho tới khi tải lại trang).
+- Dữ liệu `server/data.db` hiện chứa dữ liệu thử; xóa file rồi chạy lại server để có dữ liệu mẫu sạch.
 
 ## Cách kiểm (dữ liệu mẫu: xóa `server/data.db` rồi chạy lại server)
 
