@@ -12,3 +12,5 @@
 - Lệch gì: khi "cập nhật handoff cho đúng trạng thái mới", agent hội thoại 2 **xóa mất mục "Quyết định đã chốt"** (quy tắc của chị Linh: không sửa dòng cũ, trùng giờ báo lỗi). Code lần này đúng, nhưng hội thoại sau đọc handoff sẽ không còn biết quy tắc – đúng kiểu lỗi làm mất lịch sử. Ngoài ra agent không kiểm trên giao diện (bước F5 chỉ kiểm bằng GET API).
 - Phát hiện bằng cách nào: so `git diff` của `docs/handoff.md` trước/sau hội thoại 2; đọc báo cáo thấy "chưa bấm thử trên trình duyệt".
 - Đã xử lý và kiểm lại ra sao: thêm lại mục "Quyết định đã chốt" vào handoff, thêm mục "Kiểm lại trên giao diện"; tự bấm lại đủ các bước trên dữ liệu sạch – cả ba quy tắc đạt (`ex03-10` → `ex03-16`). Lưu ý nhỏ agent tự nêu: sau khi đổi giờ, danh sách chưa sắp lại theo giờ đến khi tải lại trang – ghi trong handoff, không thuộc ba quy tắc.
+
+> Ghi chú: các lời giao ở trên chép nguyên văn nên còn đường dẫn `TenLop_AIDD_Session05_...`; khi nộp, thư mục được đổi tên thành `CNTT1_AIDD_Session05_Ex03`.
